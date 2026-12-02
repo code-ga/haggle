@@ -17,7 +17,7 @@ To separate genuine iterative development from inflated timers or bulk initial u
 
 ## Repository Structure
 
-- `prediction.py` — End-to-end training and inference script. Reads `train.csv` and `test.csv` from the working directory and outputs `predictions.csv`.
+- `predict.py` — End-to-end training and inference script. Reads `train.csv` and `test.csv` from the working directory and outputs `predictions.csv`.
 - `built_test.py` — Local helper script that samples 20 random rows from `train.csv` to simulate `test.csv` for offline verification.
 
 ## How to Run
@@ -27,4 +27,4 @@ Place `train.csv` in the repository root, generate a sample test split, and run 
 
 ```bash
 python built_test.py
-python prediction.py
+python predict.py
