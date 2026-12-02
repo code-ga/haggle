@@ -6,6 +6,7 @@ from sklearn.model_selection import StratifiedKFold
 
 train = pd.read_csv("train.csv")
 test = pd.read_csv("test.csv")
+test_ids = test["project_id"].copy()
 
 # how i know this check HourDetective.ipynb
 CAT_COLS = [
@@ -141,7 +142,6 @@ importances = pd.Series(model.feature_importances_, index=feature_cols).sort_val
 print("\nTop 10 Most Important Features:")
 print(importances.head(10).to_string())
 
-test_ids = test["project_id"].copy()
 submission = pd.DataFrame({
     "project_id": test_ids,
     "hours_spent": np.round(test_pred_hours, 2),
