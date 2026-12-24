@@ -19,6 +19,7 @@ def load_train(skip=()):
             ys.append(labels(video, len(x)))
     return videos, xs, ys
 
+# Deprecated: We migrate to ltsm architecture so we might dont try to balance dataset
 def shrink(x, y):
     """Every unfocused second plus three times as many focused ones, picked at random."""
     rng = np.random.default_rng(0)
