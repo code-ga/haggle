@@ -1,6 +1,6 @@
 from cv import *
 from better import *
-from features import change
+from modules.features import change
 
 def main():
     chances = out_of_fold([change(x) for x in xs], boost)

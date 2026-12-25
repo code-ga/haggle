@@ -3,9 +3,9 @@ import csv
 import numpy as np
 from lightgbm import LGBMClassifier
 
-from data import load_train, shrink
-from features import change
-from stretches import stretches
+from modules.data import load_train, shrink
+from modules.features import change
+from modules.stretches import stretches
 
 test = np.load("test/embeddings.npz")
 videos = list(csv.DictReader(open("test/videos.csv")))

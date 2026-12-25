@@ -3,7 +3,7 @@ from lightgbm import LGBMClassifier
 from sklearn.model_selection import GroupKFold
 
 from cv import people, score, videos, xs, ys
-from data import shrink
+from modules.data import shrink
 
 
 def out_of_fold(tables, make_model):

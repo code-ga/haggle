@@ -2,9 +2,9 @@ import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import GroupKFold
 
-from data import load_train, shrink
-from scoring import f1
-from stretches import stretches
+from modules.data import load_train, shrink
+from modules.scoring import f1
+from modules.stretches import stretches
 
 videos, xs, ys = load_train()
 people = np.array([v["person"] for v in videos])
