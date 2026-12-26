@@ -18,6 +18,7 @@ class VideoRecord(TypedDict):
     person: str
     segments: list[Segment]
 
+
 def labels(video: VideoRecord, seconds: int) -> Int1D:
     """Build per-second 0/1 unfocused labels matching [int(start), ceil(end))."""
     y: Int1D = np.zeros(seconds, dtype=int)
@@ -67,6 +68,7 @@ def load_train(
             ys.append(labels(video, int(emb.shape[0])))
 
     return videos, xs, ys
+
 
 # Deprecated: We migrate to ltsm architecture so we might dont try to balance dataset
 def shrink(x, y):

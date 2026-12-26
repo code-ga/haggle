@@ -1,29 +1,67 @@
-import csv
+import argparse
+from pathlib import Path
 
 import numpy as np
-from lightgbm import LGBMClassifier
 
-from modules.data import load_train, shrink
-from modules.features import change
-from modules.stretches import stretches
+from modules.data import load_train
+from modules.models import BaseModel
+from pipelines.runner import Runner
 
-PRODUCTION=False
 
-test = np.load("test/embeddings.npz")
-videos = list(csv.DictReader(open("test/videos.csv")))
+def parse_args():
+    p = argparse.ArgumentParser()
+    p.add_argument("--out", default="weights/model.joblib")
+    p.add_argument("--oof-out", default="weights/oof_chances.npz")
+    p.add_argument(
+        "--skip-file", default=None, help="Optional txt/csv of video ids to exclude"
+    )
+    p.add_argument(
+        "--oof", action="store_true", help="Compute GroupKFold OOF chances & sweep"
+    )
+    return p.parse_args()
 
-# The demo run's videos are also in train. Leave them out, so the demo score is honest.
-skip_list = {row["id"] for row in videos} if not PRODUCTION else {}
-_, xs, ys = load_train(skip=skip_list, avoid_person_in_skip=True)
-# x, y = shrink(np.concatenate([change(x) for x in xs]), np.concatenate(ys))
-# model = LGBMClassifier(n_estimators=200, learning_rate=0.05, verbose=-1).fit(x, y)
 
-# with open("predictions.csv", "w", newline="") as f:
-#     out = csv.writer(f)
-#     out.writerow(["id", "start", "end"])
-#     for row in videos:
-#         seconds = test[row["id"]].astype(np.float32)
-#         if len(seconds):  # a video without frames gets no rows
-#             chance = model.predict_proba(change(seconds))[:, 1]
-#             for start, end in stretches(chance, threshold=0.6, width=5, min_seconds=3):
-#                 out.writerow([row["id"], start, min(end, float(row["duration"]))])
+def load_skip_ids(skip_file: str | None) -> set[str]:
+    if not skip_file:
+        return set()
+    path = Path(skip_file)
+    if not path.exists():
+        return set()
+    return {
+        line.strip().split(",")[0]
+        for line in path.read_text().splitlines()
+        if line.strip()
+    }
+
+
+def main():
+    args = parse_args()
+    skip_ids = load_skip_ids(args.skip_file)
+
+    videos, xs, ys = load_train(skip=skip_ids)
+    runner = Runner(model=BaseModel())
+
+    runner.fit_full(xs, ys, save_path=args.out)
+    print(f"Saved model to {args.out} (videos={len(videos)}, skipped={len(skip_ids)})")
+
+    if args.oof:
+        people = np.array([v["person"] for v in videos])
+        chances = runner.out_of_fold_chances(xs, ys, people, n_splits=5)
+        video_ids = [v["id"] for v in videos]
+        np.savez(
+            args.oof_out,
+            ids=np.array(video_ids),
+            **{vid: c for vid, c in zip(video_ids, chances)},
+        )
+        print(f"Saved OOF chances to {args.oof_out}")
+
+        grid = [
+            {"threshold": t, "width": 5, "min_seconds": 3}
+            for t in [i / 10 for i in range(1, 10)]
+        ]
+        for score_val, cfg in runner.sweep(chances, videos, grid):
+            print(f"OOF F1={score_val:.4f} | {cfg}")
+
+
+if __name__ == "__main__":
+    main()

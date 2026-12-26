@@ -81,7 +81,12 @@ def build_test_split(
         with gt_path.open("w", encoding="utf-8") as f:
             json.dump(
                 [
-                    {"id": v["id"], "person": v["person"], "duration": v["duration"], "segments": v["segments"]}
+                    {
+                        "id": v["id"],
+                        "person": v["person"],
+                        "duration": v["duration"],
+                        "segments": v["segments"],
+                    }
                     for v in test_videos
                 ],
                 f,

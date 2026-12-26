@@ -1,98 +1,81 @@
 import csv
 from pathlib import Path
-from typing import TypedDict
 
-from lightgbm import LGBMClassifier
 import numpy as np
-from numpy.typing import NDArray
-from sklearn.decomposition import PCA
 
-from modules.data import load_train, shrink
-from modules.features import change
+from modules.data import load_train
+from modules.models import BaseModel
 from modules.stretches import stretches
+from pipelines.runner import Runner
 
-PCA_COMPONENTS = 16
-PCA_STRIDE = 100
-PCA_SEED = 42
+WEIGHTS_PATH = Path("weights/model.joblib")
+TEST_DIR = Path("test")
+OUT_CSV = Path("predictions.csv")
 
-LGBM_ESTIMATORS = 520
-LGBM_LEARNING_RATE = 0.05
-
-STRETCH_THRESHOLD = 0.6
-STRETCH_WIDTH = 5
-MIN_STRETCH_SECONDS = 3
-
-
-class VideoRow(TypedDict):
-    id: str
-    duration: str
-    frames: str
+# Bộ tham số đã chốt từ sweep OOF ở main.py / train.py --oof
+POST_CFG = {
+    "threshold": 0.5,
+    "width": 5,
+    "min_seconds": 3,
+    "max_gap": 0,
+}
 
 
-def _read_videos_csv(path: Path) -> list[VideoRow]:
-    with path.open("r", newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))  # type: ignore[arg-type]
+def merge_and_clip(segments, duration: float):
+    """Clip theo duration, sort và merge các đoạn giao/chạm nhau."""
+    clipped = []
+    for start, end in segments:
+        s = max(0.0, float(start))
+        e = min(float(duration), float(end))
+        if e > s:
+            clipped.append((s, e))
+    if not clipped:
+        return []
+    clipped.sort()
+    merged = [clipped[0]]
+    for s, e in clipped[1:]:
+        ps, pe = merged[-1]
+        if s <= pe:
+            merged[-1] = (ps, max(pe, e))
+        else:
+            merged.append((s, e))
+    return merged
 
 
-def _build_features(
-    embeddings: NDArray[np.float32],
-    pca: PCA,
-) -> NDArray[np.float32]:
-    feats = np.hstack([change(embeddings), pca.transform(embeddings)])
-    return np.asarray(feats, dtype=np.float32)
+def main():
+    videos = list(csv.DictReader((TEST_DIR / "videos.csv").open(newline="")))
+    with np.load(TEST_DIR / "embeddings.npz") as emb:
+        test_xs = [
+            emb[row["id"]] if row["id"] in emb else np.zeros((0, 512), dtype=np.float32)
+            for row in videos
+        ]
 
+    runner = Runner(model=BaseModel())
 
-def main(
-    test_dir: Path = Path("test"),
-    output_path: Path = Path("predictions.csv"),
-) -> None:
-    videos = _read_videos_csv(test_dir / "videos.csv")
-    skip_ids = {row["id"] for row in videos}
+    if WEIGHTS_PATH.exists():
+        print(f"Loading model from {WEIGHTS_PATH}")
+        model = Runner.load_model(WEIGHTS_PATH)
+        print(f"Model PCA fitted: {model.check_pca_fitted()}")
+    else:
+        print(f"Fitting model on full train set (no weights found at {WEIGHTS_PATH})")
+        _, train_xs, train_ys = load_train()
+        model = runner.fit_full(train_xs, train_ys)
 
-    # Demo run videos may overlap train; exclude them so local/demo scoring is honest.
-    _, xs, ys = load_train(skip=skip_ids)
+    print(f"Predicting chances for {len(test_xs)} test videos... and pca fitted: {model.check_pca_fitted()}")
+    chances = runner.predict_chances(test_xs, model)
 
-    all_frames = np.concatenate(xs)
-    pca = PCA(
-        n_components=PCA_COMPONENTS,
-        whiten=True,
-        random_state=PCA_SEED,
-    ).fit(all_frames[::PCA_STRIDE])
+    with OUT_CSV.open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["id", "start", "end"])
+        for row, c in zip(videos, chances):
+            vid = row["id"]
+            duration = float(row["duration"])
+            if c is None or len(c) == 0 or duration <= 0:
+                continue
 
-    feature_blocks = [_build_features(x, pca) for x in xs]
-    x_train, y_train = shrink(np.concatenate(feature_blocks), np.concatenate(ys))
-
-    model = LGBMClassifier(
-        n_estimators=LGBM_ESTIMATORS,
-        learning_rate=LGBM_LEARNING_RATE,
-        verbose=-1,
-    ).fit(x_train, y_train)
-
-    with np.load(test_dir / "embeddings.npz") as test_embeddings:
-        with output_path.open("w", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow(["id", "start", "end"])
-
-            for row in videos:
-                vid = row["id"]
-                duration = float(row["duration"])
-                seconds = np.asarray(test_embeddings[vid], dtype=np.float32)
-
-                if seconds.shape[0] == 0:  # videos with no frames emit no rows
-                    continue
-
-                features = _build_features(seconds, pca)
-                chance = model.predict_proba(features)[:, 1]
-
-                for start, end in stretches(
-                    chance,
-                    threshold=STRETCH_THRESHOLD,
-                    width=STRETCH_WIDTH,
-                    min_seconds=MIN_STRETCH_SECONDS,
-                ):
-                    clipped_end = min(float(end), duration)
-                    if start < clipped_end:
-                        writer.writerow([vid, start, clipped_end])
+            segs = merge_and_clip(stretches(c, **POST_CFG), duration)
+            for start, end in segs:
+                writer.writerow([vid, f"{start:.2f}", f"{end:.2f}"])
 
 
 if __name__ == "__main__":

@@ -1,17 +1,15 @@
-import os
-import json
 import hashlib
+import json
+import os
 import shutil
 import subprocess
-import urllib.request
 import urllib.error
-
-import pandas as pd
-
+import urllib.request
 from pathlib import Path
 from typing import Optional
 from urllib.parse import unquote, urlparse
 
+import pandas as pd
 
 # ============================================================
 # GLOBAL CONFIGURATION
