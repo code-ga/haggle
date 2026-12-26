@@ -102,4 +102,4 @@ def build_test_split(
 
 
 if __name__ == "__main__":
-    build_test_split(n_videos=100, seed=0)
+    build_test_split(n_videos=250, seed=0)

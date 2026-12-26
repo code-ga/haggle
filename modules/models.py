@@ -20,26 +20,34 @@ class BaseModel:
     def __init__(
         self, prompt_embeddings_dir: str | Path = "weights/prompts.npy"
     ) -> None:
-        self.model = LGBMClassifier(n_estimators=940, learning_rate=0.05, verbose=-1)
+        self.model = LGBMClassifier(n_estimators=950, learning_rate=0.05, verbose=-1)
         self.pca = PCA(
             n_components=PCA_COMPONENTS,
             whiten=True,
             random_state=PCA_SEED,
         )
-        if Path(prompt_embeddings_dir).exists():
-            print("We load embedding")
-            self.clip_prompts = np.load(prompt_embeddings_dir)
+        p = Path(prompt_embeddings_dir)
+        if p.exists():
+            self.clip_prompts = np.load(p)
         else:
-            print("We build embedding")
             embedding, _, _ = build_clip_prompt_embeddings()
             self.clip_prompts = embedding
 
     def save_model(self, path: str | Path):
-        return joblib.dump(self, path)
+        folder = Path(path)
+        folder.mkdir(parents=True, exist_ok=True)
+        np.save(folder / "prompts.npy", self.clip_prompts)
+        return joblib.dump(self, folder / "model.joblib")
 
     @staticmethod
     def load_model(path: str | Path) -> "BaseModel":
-        return joblib.load(path)
+        p = Path(path)
+        if p.is_dir():
+            model = joblib.load(p / "model.joblib")
+            if getattr(model, "clip_prompts", None) is None and (p / "prompts.npy").exists():
+                model.clip_prompts = np.load(p / "prompts.npy")
+            return model
+        return joblib.load(p)
 
     def build_tables(self, xs: list[NDArray[np.float32]]):
         check_is_fitted(self.pca)

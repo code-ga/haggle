@@ -1,4 +1,5 @@
 # pipeline/runner.py
+import copy
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,8 +22,8 @@ class PostSpec:
 
 
 class Runner:
-    def __init__(self, model: BaseModel):
-        self.model = model
+    def __init__(self, model: type[BaseModel]):
+        self.model_factory = model
 
     @staticmethod
     def save_model(model: BaseModel, path: str | Path):
@@ -46,14 +47,15 @@ class Runner:
         return np.asarray(probabilities[:, 1], dtype=np.float32).ravel()
 
     def fit_full(self, xs: list[NDArray[np.float32]], ys: list[Int1D], save_path=None):
-        self.model.init_pca(xs)
-        tables = self.model.build_tables(xs)
+        model = self.model_factory()
+        model.init_pca(xs)
+        tables = model.build_tables(xs)
         valid = [(t, y) for t, y in zip(tables, ys) if len(t)]
         x, y = shrink(
             np.concatenate([t for t, _ in valid]),
             np.concatenate([y for _, y in valid]),
         )
-        model = self.model.fit(x, y)
+        model = model.fit(x, y)
         if save_path:
             self.save_model(model, save_path)
         return model
@@ -65,8 +67,9 @@ class Runner:
         people: NDArray,
         n_splits=5,
     ):
-        self.model.init_pca(xs)
-        tables = self.model.build_tables(xs)
+        model = self.model_factory()
+        model.init_pca(xs)
+        tables = model.build_tables(xs)
         chances = [None] * len(xs)
         gkf = GroupKFold(n_splits=n_splits)
         for tr, va in gkf.split(np.arange(len(xs)), groups=people):
@@ -75,7 +78,9 @@ class Runner:
                 np.concatenate([tables[i] for i in tr_valid]),
                 np.concatenate([ys[i] for i in tr_valid]),
             )
-            model = self.model.fit(x, y)
+            model = copy.deepcopy(model)
+            model.model = model.model.__class__(**model.model.get_params())
+            model = model.fit(x, y)
             for i in va:
                 if len(tables[i]):
                     chances[i] = self.positive_chances(model, tables[i])

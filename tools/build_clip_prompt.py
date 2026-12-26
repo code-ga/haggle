@@ -62,7 +62,7 @@ def main():
         f"Built {embeddings.shape[0]} CLIP prompt embeddings of shape {embeddings.shape[1]}"
     )
 
-    np.save("weights/prompts.npy", embeddings)  # 10 rows of 512, about 20 KB: commit it
+    np.save("weights/model/prompts.npy", embeddings)  # 10 rows of 512, about 20 KB: commit it
 
 
 if __name__ == "__main__":

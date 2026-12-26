@@ -8,7 +8,7 @@ from modules.models import BaseModel
 from modules.stretches import stretches
 from pipelines.runner import Runner
 
-WEIGHTS_PATH = Path("weights/model.joblib")
+WEIGHTS_PATH = Path("weights/model")
 TEST_DIR = Path("test")
 OUT_CSV = Path("predictions.csv")
 
@@ -22,7 +22,6 @@ POST_CFG = {
 
 
 def merge_and_clip(segments, duration: float):
-    """Clip theo duration, sort và merge các đoạn giao/chạm nhau."""
     clipped = []
     for start, end in segments:
         s = max(0.0, float(start))
@@ -50,7 +49,7 @@ def main():
             for row in videos
         ]
 
-    runner = Runner(model=BaseModel())
+    runner = Runner(model=BaseModel)
 
     if WEIGHTS_PATH.exists():
         print(f"Loading model from {WEIGHTS_PATH}")

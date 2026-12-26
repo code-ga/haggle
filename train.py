@@ -10,7 +10,7 @@ from pipelines.runner import Runner
 
 def parse_args():
     p = argparse.ArgumentParser()
-    p.add_argument("--out", default="weights/model.joblib")
+    p.add_argument("--out", default="weights/model")
     p.add_argument("--oof-out", default="weights/oof_chances.npz")
     p.add_argument(
         "--skip-file", default=None, help="Optional txt/csv of video ids to exclude"
@@ -39,7 +39,7 @@ def main():
     skip_ids = load_skip_ids(args.skip_file)
 
     videos, xs, ys = load_train(skip=skip_ids)
-    runner = Runner(model=BaseModel())
+    runner = Runner(model=BaseModel)
 
     runner.fit_full(xs, ys, save_path=args.out)
     print(f"Saved model to {args.out} (videos={len(videos)}, skipped={len(skip_ids)})")

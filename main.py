@@ -8,8 +8,7 @@ from pipelines.runner import Runner
 def main():
     videos, xs, ys = load_train()
     people = np.array([v["person"] for v in videos])
-    runner = Runner(model=BaseModel())
-    runner.model.init_pca(xs)
+    runner = Runner(model=BaseModel)
     chances = runner.out_of_fold_chances(xs, ys, people, n_splits=10)
     grid = [
         {"threshold": t, "width": w, "min_seconds": m}
