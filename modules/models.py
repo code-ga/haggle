@@ -15,17 +15,22 @@ PCA_COMPONENTS = 16
 PCA_STRIDE = 100
 PCA_SEED = 42
 
+default_pca = PCA(
+    n_components=PCA_COMPONENTS,
+    whiten=True,
+    random_state=PCA_SEED,
+)
+default_model = LGBMClassifier(n_estimators=950, learning_rate=0.05, verbose=-1)
 
 class BaseModel:
     def __init__(
-        self, prompt_embeddings_dir: str | Path = "weights/prompts.npy"
+        self,
+        model=default_model,
+        pca=default_pca,
+        prompt_embeddings_dir: str | Path = "weights/prompts.npy",
     ) -> None:
-        self.model = LGBMClassifier(n_estimators=950, learning_rate=0.05, verbose=-1)
-        self.pca = PCA(
-            n_components=PCA_COMPONENTS,
-            whiten=True,
-            random_state=PCA_SEED,
-        )
+        self.model = model
+        self.pca = pca
         p = Path(prompt_embeddings_dir)
         if p.exists():
             self.clip_prompts = np.load(p)
@@ -44,7 +49,10 @@ class BaseModel:
         p = Path(path)
         if p.is_dir():
             model = joblib.load(p / "model.joblib")
-            if getattr(model, "clip_prompts", None) is None and (p / "prompts.npy").exists():
+            if (
+                getattr(model, "clip_prompts", None) is None
+                and (p / "prompts.npy").exists()
+            ):
                 model.clip_prompts = np.load(p / "prompts.npy")
             return model
         return joblib.load(p)
