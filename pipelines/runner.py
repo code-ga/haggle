@@ -1,5 +1,5 @@
 # pipeline/runner.py
-import copy
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -7,10 +7,11 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.model_selection import GroupKFold
 
-from modules.data import Int1D, shrink
-from modules.models import BaseModel
+from modules.data import Int1D, VideoRecord
+from modules.models import CNN1DAdapter
 from modules.scoring import f1
 from modules.stretches import stretches
+from modules.typing import BaseModel
 
 
 @dataclass(frozen=True)
@@ -22,81 +23,60 @@ class PostSpec:
 
 
 class Runner:
-    def __init__(self, model: type[BaseModel]):
-        self.model_factory = model
+    def __init__(self):
+        pass
 
     @staticmethod
     def save_model(model: BaseModel, path: str | Path):
         # joblib.dump(model, path)
-        return model.save_model(path)
+        return model.save(path)
 
     @staticmethod
-    def load_model(path: str | Path) -> BaseModel:
-        return BaseModel.load_model(path)
+    def load_cnn1d_model(path: str | Path) -> BaseModel:
+        model = CNN1DAdapter()
+        return model.load(path)
 
-    @staticmethod
-    def positive_chances(model: BaseModel, table: NDArray) -> NDArray[np.float32]:
-        """Convert model probabilities to a dense one-dimensional array."""
-        probabilities = model.predict_proba(table)
-        to_array = getattr(probabilities, "toarray", None)
-        if callable(to_array):
-            probabilities = to_array()
-        probabilities = np.asarray(probabilities)
-        if probabilities.ndim == 1:
-            return np.asarray(probabilities, dtype=np.float32)
-        return np.asarray(probabilities[:, 1], dtype=np.float32).ravel()
-
-    def fit_full(self, xs: list[NDArray[np.float32]], ys: list[Int1D], save_path=None):
-        model = self.model_factory()
-        model.init_pca(xs)
-        tables = model.build_tables(xs)
-        valid = [(t, y) for t, y in zip(tables, ys) if len(t)]
-        x, y = shrink(
-            np.concatenate([t for t, _ in valid]),
-            np.concatenate([y for _, y in valid]),
-        )
-        model = model.fit(x, y)
+    def fit_full(
+        self,
+        xs: list[NDArray[np.float32]],
+        ys: list[Int1D],
+        make_model: Callable[[], BaseModel],
+        save_path=None,
+    ):
+        model = make_model()
+        model.fit(xs, ys)
         if save_path:
             self.save_model(model, save_path)
         return model
 
-    def out_of_fold_chances(
-        self,
-        xs: list[NDArray[np.float32]],
-        ys: list[Int1D],
-        people: NDArray,
-        n_splits=5,
-    ):
-        model = self.model_factory()
-        model.init_pca(xs)
-        tables = model.build_tables(xs)
-        chances = [None] * len(xs)
+    @staticmethod
+    def out_of_fold_seq(
+        raw_xs: Sequence[NDArray[np.float32]],
+        ys: Sequence[NDArray[np.int64]],
+        groups: Sequence[str] | Sequence[int],
+        make_model: Callable[[], BaseModel],
+        n_splits: int = 5,
+    ) -> list[NDArray[np.float32]]:
+        """Run GroupKFold CV while keeping each video intact for sequence models."""
+        n_videos = len(raw_xs)
+        chances: list[NDArray[np.float32]] = [
+            np.empty(0, dtype=np.float32) for _ in range(n_videos)
+        ]
         gkf = GroupKFold(n_splits=n_splits)
-        for tr, va in gkf.split(np.arange(len(xs)), groups=people):
-            tr_valid = [i for i in tr if len(tables[i])]
-            x, y = shrink(
-                np.concatenate([tables[i] for i in tr_valid]),
-                np.concatenate([ys[i] for i in tr_valid]),
+
+        for train_idx, valid_idx in gkf.split(np.arange(n_videos), groups=groups):
+            model = make_model().fit(
+                [raw_xs[i] for i in train_idx],
+                [ys[i] for i in train_idx],
             )
-            model = copy.deepcopy(model)
-            model.model = model.model.__class__(**model.model.get_params())
-            model = model.fit(x, y)
-            for i in va:
-                if len(tables[i]):
-                    chances[i] = self.positive_chances(model, tables[i])
-                else:
-                    chances[i] = np.zeros(0, dtype=np.float32)
+            preds = model.predict_chances([raw_xs[i] for i in valid_idx])
+            for i, p in zip(valid_idx, preds):
+                chances[i] = p
+
         return chances
 
     def predict_chances(self, xs: list[NDArray[np.float32]], model: BaseModel):
-        tables = model.build_tables(xs)
-        out = []
-        for t in tables:
-            if len(t):
-                out.append(self.positive_chances(model, t))
-            else:
-                out.append(np.zeros(0, dtype=np.float32))
-        return out
+        return model.predict_chances(xs)
 
     @staticmethod
     def score_chances(chances, videos, **settings):
@@ -109,7 +89,9 @@ class Runner:
         return f1(actual, predicted, durations)
 
     @classmethod
-    def sweep(cls, chances, videos, grid):
+    def sweep(
+        cls, chances: list[np.ndarray], videos: list[VideoRecord], grid: list[dict]
+    ):
         """grid: list[dict], vd [{'threshold': t, 'width': 5, 'min_seconds': 3} ...]"""
         rows = []
         for cfg in grid:

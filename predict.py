@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 from modules.data import load_train
-from modules.models import BaseModel
+from modules.models import CNN1DAdapter
 from modules.stretches import stretches
 from pipelines.runner import Runner
 
@@ -49,18 +49,17 @@ def main():
             for row in videos
         ]
 
-    runner = Runner(model=BaseModel)
+    runner = Runner()
 
     if WEIGHTS_PATH.exists():
         print(f"Loading model from {WEIGHTS_PATH}")
-        model = Runner.load_model(WEIGHTS_PATH)
-        print(f"Model PCA fitted: {model.check_pca_fitted()}")
+        model = Runner.load_cnn1d_model(WEIGHTS_PATH)
     else:
         print(f"Fitting model on full train set (no weights found at {WEIGHTS_PATH})")
         _, train_xs, train_ys = load_train()
-        model = runner.fit_full(train_xs, train_ys)
+        make_cnn = lambda: CNN1DAdapter(pca_components=16, clip_prompts=None, epochs=20)
+        model = runner.fit_full(train_xs, train_ys, make_cnn)
 
-    print(f"Predicting chances for {len(test_xs)} test videos... and pca fitted: {model.check_pca_fitted()}")
     chances = runner.predict_chances(test_xs, model)
 
     with OUT_CSV.open("w", newline="") as f:

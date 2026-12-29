@@ -13,6 +13,9 @@ dependencies = [
     "xgboost>=3.4.1",
 ]
 
+[project.optional-dependencies]
+acceleration = ["accelerate>=1.10.1"]
+
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",

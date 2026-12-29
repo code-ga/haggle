@@ -67,4 +67,5 @@ def extract_features(
     frame_change = change(embeddings)
     frame_embedding = pca.transform(embeddings)
     feats = np.hstack([frame_change, frame_embedding, prompt_feats_np])
+    print(f"Extracted features: frame_change={frame_change.shape}, frame_embedding={frame_embedding.shape}, prompt_feats={prompt_feats_np.shape}, combined={feats.shape}")
     return np.asarray(feats, dtype=np.float32)

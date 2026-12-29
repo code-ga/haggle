@@ -1,15 +1,16 @@
-import numpy as np
+import torch
 
 from modules.data import load_train
-from modules.models import BaseModel
+from modules.models import CNN1DAdapter
 from pipelines.runner import Runner
 
 
 def main():
     videos, xs, ys = load_train()
-    people = np.array([v["person"] for v in videos])
-    runner = Runner(model=BaseModel)
-    chances = runner.out_of_fold_chances(xs, ys, people, n_splits=10)
+    people = [v["person"] for v in videos]
+    runner = Runner()
+    make_cnn = lambda: CNN1DAdapter(pca_components=16, clip_prompts=None, epochs=20,device="cuda" if torch.cuda.is_available() else "cpu")
+    chances = runner.out_of_fold_seq(xs, ys, people, make_cnn)
     grid = [
         {"threshold": t, "width": w, "min_seconds": m}
         for t in (0.3, 0.4, 0.5, 0.6, 0.7)
