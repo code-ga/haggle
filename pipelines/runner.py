@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from sklearn.model_selection import GroupKFold
 
 from modules.data import Int1D, VideoRecord
-from modules.models import CNN1DAdapter
+from modules.models import make_cnn1d
 from modules.scoring import f1
 from modules.stretches import stretches
 from modules.typing import BaseModel
@@ -33,7 +33,7 @@ class Runner:
 
     @staticmethod
     def load_cnn1d_model(path: str | Path) -> BaseModel:
-        model = CNN1DAdapter()
+        model = make_cnn1d()
         return model.load(path)
 
     def fit_full(
@@ -64,10 +64,17 @@ class Runner:
         ]
         gkf = GroupKFold(n_splits=n_splits)
 
-        for train_idx, valid_idx in gkf.split(np.arange(n_videos), groups=groups):
+        for fold, (train_idx, valid_idx) in enumerate(
+            gkf.split(np.arange(n_videos), groups=groups), start=1
+        ):
             model = make_model().fit(
                 [raw_xs[i] for i in train_idx],
                 [ys[i] for i in train_idx],
+            )
+            print(
+                f"OOF fold {fold}/{n_splits}: "
+                f"train_videos={len(train_idx)} valid_videos={len(valid_idx)} "
+                f"metadata={model.get_meta_data()}"
             )
             preds = model.predict_chances([raw_xs[i] for i in valid_idx])
             for i, p in zip(valid_idx, preds):
@@ -79,7 +86,7 @@ class Runner:
         return model.predict_chances(xs)
 
     @staticmethod
-    def score_chances(chances, videos, **settings):
+    def score_chances(chances: list[np.ndarray], videos: list[VideoRecord], **settings):
         actual = [v["segments"] for v in videos]
         durations = [float(v["duration"]) for v in videos]
         predicted = [

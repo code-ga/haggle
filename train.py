@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 from modules.data import load_train
-from modules.models import CNN1DAdapter
+from modules.models import make_cnn1d
 from pipelines.runner import Runner
 
 
@@ -41,13 +41,12 @@ def main():
     videos, xs, ys = load_train(skip=skip_ids)
     runner = Runner()
 
-    make_cnn = lambda: CNN1DAdapter(pca_components=16, clip_prompts=None, epochs=20)
-    runner.fit_full(xs, ys, make_cnn, save_path=args.out)
+    runner.fit_full(xs, ys, make_cnn1d, save_path=args.out)
     print(f"Saved model to {args.out} (videos={len(videos)}, skipped={len(skip_ids)})")
 
     if args.oof:
         people = [v["person"] for v in videos]
-        chances = runner.out_of_fold_seq(xs, ys, people, make_cnn, n_splits=5)
+        chances = runner.out_of_fold_seq(xs, ys, people, make_cnn1d, n_splits=5)
         video_ids = [v["id"] for v in videos]
         np.savez(
             args.oof_out,

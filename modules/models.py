@@ -11,7 +11,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from modules.dataset import VideoFeatureDataset, collate_padded
-from modules.features import extract_features
+from modules.features import extract_features_tensor
 from modules.model import Slacking1DCNN
 from modules.typing import BaseModel
 
@@ -60,28 +60,64 @@ class CNN1DAdapter(BaseModel):
         self.scaler: StandardScaler | None = None
         self.model: Slacking1DCNN | None = None
         self.in_features: int | None = None
+        self.loss_history: list[float] = []
+        self.train_videos = 0
+        self.train_frames = 0
+        self.positive_rate: float | None = None
 
     def fit(self, xs_train: list[np.ndarray], ys_train: list[np.ndarray]):
         valid = [(x, y) for x, y in zip(xs_train, ys_train) if len(x) > 0]
         xs_train = [x for x, _ in valid]
         ys_train = [y for _, y in valid]
+        self.train_videos = len(xs_train)
+        self.train_frames = sum(len(x) for x in xs_train)
+        self.loss_history = []
 
         # 1. Fit PCA strictly on this fold's training embeddings
         all_emb = np.concatenate(xs_train, axis=0)
         self.pca = PCA(n_components=self.pca_components, random_state=42)
         self.pca.fit(all_emb[::10] if len(all_emb) > 10000 else all_emb)
 
-        # 2. Extract features
-        feats = [extract_features(self.pca, x, self.clip_prompts) for x in xs_train]
+        pca_mean = torch.as_tensor(
+            self.pca.mean_, dtype=torch.float32, device=self.device
+        )
+        pca_components = torch.as_tensor(
+            self.pca.components_, dtype=torch.float32, device=self.device
+        )
+        clip_prompts = (
+            torch.as_tensor(self.clip_prompts, dtype=torch.float32, device=self.device)
+            if self.clip_prompts is not None
+            else None
+        )
+
+        # 2. Extract features and keep them on the training device across epochs.
+        feats = [
+            extract_features_tensor(
+                torch.as_tensor(x, dtype=torch.float32, device=self.device),
+                pca_mean,
+                pca_components,
+                clip_prompts,
+            )
+            for x in xs_train
+        ]
 
         # 3. Standardize strictly on this fold's training features
         self.scaler = StandardScaler()
-        self.scaler.fit(np.concatenate(feats, axis=0))
-        feats = [self.scaler.transform(f).astype(np.float32) for f in feats]
+        self.scaler.fit(
+            np.concatenate([features.cpu().numpy() for features in feats], axis=0)
+        )
+        scaler_mean = torch.as_tensor(
+            self.scaler.mean_, dtype=torch.float32, device=self.device
+        )
+        scaler_scale = torch.as_tensor(
+            self.scaler.scale_, dtype=torch.float32, device=self.device
+        )
+        feats = [(features - scaler_mean) / scaler_scale for features in feats]
 
         # 4. Handle class imbalance without dropping seconds
         y_all = np.concatenate(ys_train)
         pos_rate = float(y_all.mean())
+        self.positive_rate = pos_rate
         pos_weight = torch.tensor(
             [(1.0 - pos_rate) / max(pos_rate, 1e-6)], device=self.device
         )
@@ -94,12 +130,8 @@ class CNN1DAdapter(BaseModel):
         )
 
         self.in_features = int(feats[0].shape[1])
-        model = Slacking1DCNN(
-            in_features=self.in_features, hidden_dim=self.hidden_dim
-        )
-        optimizer = torch.optim.AdamW(
-            model.parameters(), lr=self.lr, weight_decay=1e-4
-        )
+        model = Slacking1DCNN(in_features=self.in_features, hidden_dim=self.hidden_dim)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=self.lr, weight_decay=1e-4)
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
             optimizer, T_max=self.epochs
         )
@@ -113,6 +145,7 @@ class CNN1DAdapter(BaseModel):
 
         model.train()
         for _ in range(self.epochs):
+            epoch_loss = torch.zeros((), device=self.device)
             for x_pad, y_pad, mask in loader:
                 x_pad = x_pad.to(self.device)
                 y_pad = y_pad.to(self.device)
@@ -136,9 +169,28 @@ class CNN1DAdapter(BaseModel):
                     loss.backward()
                     torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 optimizer.step()
+                epoch_loss += loss.detach()
             scheduler.step()
+            self.loss_history.append(float((epoch_loss / len(loader)).item()))
 
         return self
+
+    def get_meta_data(self) -> dict[str, object]:
+        """Return model configuration and the latest fit's summary metrics."""
+        return {
+            "model": "Slacking1DCNN" if self.model is not None else "unfitted",
+            "device": self.device,
+            "pca_components": self.pca_components,
+            "hidden_dim": self.hidden_dim,
+            "epochs": self.epochs,
+            "batch_size": self.batch_size,
+            "learning_rate": self.lr,
+            "train_videos": self.train_videos,
+            "train_frames": self.train_frames,
+            "positive_rate": self.positive_rate,
+            "loss_history": self.loss_history.copy(),
+            "final_loss": self.loss_history[-1] if self.loss_history else None,
+        }
 
     @torch.no_grad()
     def predict_chances(self, xs_valid: list[np.ndarray]) -> list[np.ndarray]:
@@ -146,28 +198,50 @@ class CNN1DAdapter(BaseModel):
         if model is None or pca is None or scaler is None:
             raise RuntimeError("Model is not fitted or loaded yet.")
         model.eval()
+        pca_mean = torch.as_tensor(pca.mean_, dtype=torch.float32, device=self.device)
+        pca_components = torch.as_tensor(
+            pca.components_, dtype=torch.float32, device=self.device
+        )
+        scaler_mean = torch.as_tensor(
+            scaler.mean_, dtype=torch.float32, device=self.device
+        )
+        scaler_scale = torch.as_tensor(
+            scaler.scale_, dtype=torch.float32, device=self.device
+        )
+        clip_prompts = (
+            torch.as_tensor(self.clip_prompts, dtype=torch.float32, device=self.device)
+            if self.clip_prompts is not None
+            else None
+        )
         chances = []
         for x in xs_valid:
             if len(x) == 0:
                 chances.append(np.zeros(0, dtype=np.float32))
                 continue
-            f = extract_features(pca, x, self.clip_prompts)
-            f = scaler.transform(f).astype(np.float32)
-            tensor = torch.from_numpy(f).unsqueeze(0).to(self.device)
+            features = extract_features_tensor(
+                torch.as_tensor(x, dtype=torch.float32, device=self.device),
+                pca_mean,
+                pca_components,
+                clip_prompts,
+            )
+            tensor = ((features - scaler_mean) / scaler_scale).unsqueeze(0)
             autocast = (
                 self.accelerator.autocast()
                 if self.accelerator is not None
                 else nullcontext()
             )
             with autocast:
-                probs = (
-                    torch.sigmoid(model(tensor)).squeeze(0).float().cpu().numpy()
-                )
+                probs = torch.sigmoid(model(tensor)).squeeze(0).float().cpu().numpy()
             chances.append(probs.astype(np.float32))
         return chances
 
     def save(self, path: str | Path) -> tuple[Self, Path]:
         """Save model weights, PCA, scaler, and config into one checkpoint."""
+        # path is directory or file path. If directory, save as "cnn1d_adapter.pt".
+        if isinstance(path, str):
+            path = Path(path)
+        if path.is_dir():
+            path = path / "cnn1d_adapter.pt"
         if self.model is None or self.pca is None or self.scaler is None:
             raise RuntimeError("Cannot save before fit() or load().")
         out_path = Path(path)
@@ -195,6 +269,13 @@ class CNN1DAdapter(BaseModel):
 
     def load(self, path: str | Path) -> Self:
         """Load checkpoint into this adapter and return self (runnable)."""
+        # path is directory or file path. If directory, load "cnn1d_adapter.pt".
+        if isinstance(path, str):
+            path = Path(path)
+        if path.is_dir():
+            path = path / "cnn1d_adapter.pt"
+        if not path.is_file():
+            raise FileNotFoundError(f"Checkpoint file not found: {path}")
         ckpt = torch.load(path, map_location=self.device, weights_only=False)
         in_features = int(ckpt["in_features"])
         self.in_features = in_features
@@ -213,3 +294,8 @@ class CNN1DAdapter(BaseModel):
         self.model = model
         model.eval()
         return self
+
+
+def make_cnn1d() -> CNN1DAdapter:
+    """Create the shared CNN configuration used by the command-line workflows."""
+    return CNN1DAdapter(pca_components=16, clip_prompts=None, epochs=20)

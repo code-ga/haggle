@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 from modules.data import load_train
-from modules.models import CNN1DAdapter
+from modules.models import make_cnn1d
 from modules.stretches import stretches
 from pipelines.runner import Runner
 
@@ -57,8 +57,7 @@ def main():
     else:
         print(f"Fitting model on full train set (no weights found at {WEIGHTS_PATH})")
         _, train_xs, train_ys = load_train()
-        make_cnn = lambda: CNN1DAdapter(pca_components=16, clip_prompts=None, epochs=20)
-        model = runner.fit_full(train_xs, train_ys, make_cnn)
+        model = runner.fit_full(train_xs, train_ys, make_cnn1d)
 
     chances = runner.predict_chances(test_xs, model)
 

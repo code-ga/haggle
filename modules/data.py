@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 import json
 from pathlib import Path
 from typing import TypedDict

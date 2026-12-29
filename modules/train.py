@@ -1,14 +1,14 @@
 import numpy as np
 import torch
-import torch.nn as nn
-from data import load_train
-from dataset import VideoFeatureDataset, collate_padded
-from models import Slacking1DCNN
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
+from torch import nn
 from torch.utils.data import DataLoader
 
-from modules.features import extract_features
+from modules.data import load_train
+from modules.dataset import VideoFeatureDataset, collate_padded
+from modules.features import extract_features_tensor
+from modules.models import Slacking1DCNN
 
 
 def masked_bce_loss(
@@ -33,7 +33,7 @@ def train_model(
     device: str = "cuda" if torch.cuda.is_available() else "cpu",
 ):
     # 1. Load data using your existing data.py
-    videos, xs, ys = load_train()
+    _, xs, ys = load_train()
 
     # Video-level train/val split (never split frames from the same video!)
     rng = np.random.default_rng(42)
@@ -50,15 +50,42 @@ def train_model(
     pca = PCA(n_components=pca_components, random_state=42)
     pca.fit(np.concatenate(xs_tr, axis=0))
 
-    # 3. Extract features using your function
-    feats_tr = [extract_features(pca, x, clip_prompts) for x in xs_tr]
-    feats_va = [extract_features(pca, x, clip_prompts) for x in xs_va]
+    # 3. Extract features on the training device.
+    pca_mean = torch.as_tensor(pca.mean_, dtype=torch.float32, device=device)
+    pca_component_tensor = torch.as_tensor(
+        pca.components_, dtype=torch.float32, device=device
+    )
+    prompts = (
+        torch.as_tensor(clip_prompts, dtype=torch.float32, device=device)
+        if clip_prompts is not None
+        else None
+    )
+    feats_tr = [
+        extract_features_tensor(
+            torch.as_tensor(x, dtype=torch.float32, device=device),
+            pca_mean,
+            pca_component_tensor,
+            prompts,
+        )
+        for x in xs_tr
+    ]
+    feats_va = [
+        extract_features_tensor(
+            torch.as_tensor(x, dtype=torch.float32, device=device),
+            pca_mean,
+            pca_component_tensor,
+            prompts,
+        )
+        for x in xs_va
+    ]
 
     # 4. Standardize features (important for 1D CNN stability)
     scaler = StandardScaler()
-    scaler.fit(np.concatenate(feats_tr, axis=0))
-    feats_tr = [scaler.transform(f).astype(np.float32) for f in feats_tr]
-    feats_va = [scaler.transform(f).astype(np.float32) for f in feats_va]
+    scaler.fit(np.concatenate([f.cpu().numpy() for f in feats_tr], axis=0))
+    scaler_mean = torch.as_tensor(scaler.mean_, dtype=torch.float32, device=device)
+    scaler_scale = torch.as_tensor(scaler.scale_, dtype=torch.float32, device=device)
+    feats_tr = [(f - scaler_mean) / scaler_scale for f in feats_tr]
+    feats_va = [(f - scaler_mean) / scaler_scale for f in feats_va]
 
     # 5. Compute pos_weight from training labels (~19.9 for 4.8% positive rate)
     y_tr_all = np.concatenate(ys_tr)
@@ -69,14 +96,20 @@ def train_model(
     )
 
     # 6. Build DataLoaders
+    ys_tr_tensor = [
+        torch.as_tensor(y, dtype=torch.float32, device=device) for y in ys_tr
+    ]
+    ys_va_tensor = [
+        torch.as_tensor(y, dtype=torch.float32, device=device) for y in ys_va
+    ]
     train_loader = DataLoader(
-        VideoFeatureDataset(feats_tr, ys_tr),
+        VideoFeatureDataset(feats_tr, ys_tr_tensor),
         batch_size=batch_size,
         shuffle=True,
         collate_fn=collate_padded,
     )
     val_loader = DataLoader(
-        VideoFeatureDataset(feats_va, ys_va),
+        VideoFeatureDataset(feats_va, ys_va_tensor),
         batch_size=batch_size,
         shuffle=False,
         collate_fn=collate_padded,
