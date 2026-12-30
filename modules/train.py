@@ -10,22 +10,40 @@ from modules.dataset import VideoFeatureDataset, collate_padded
 from modules.features import extract_features_tensor
 from modules.models import Slacking1DCNN
 
+# def masked_bce_loss(
+#     logits: torch.Tensor,
+#     targets: torch.Tensor,
+#     mask: torch.Tensor,
+#     pos_weight: torch.Tensor,
+# ) -> torch.Tensor:
+#     loss = nn.functional.binary_cross_entropy_with_logits(
+#         logits, targets, pos_weight=pos_weight, reduction="none"
+#     )
+#     return (loss * mask).sum() / mask.sum().clamp(min=1)
+
 
 def masked_bce_loss(
     logits: torch.Tensor,
     targets: torch.Tensor,
     mask: torch.Tensor,
     pos_weight: torch.Tensor,
+    dice_weight=0.5,
 ) -> torch.Tensor:
-    loss = nn.functional.binary_cross_entropy_with_logits(
+    bce = nn.functional.binary_cross_entropy_with_logits(
         logits, targets, pos_weight=pos_weight, reduction="none"
     )
-    return (loss * mask).sum() / mask.sum().clamp(min=1)
+    bce = (bce * mask).sum() / mask.sum().clamp(min=1)
+
+    probs = torch.sigmoid(logits) * mask
+    t = targets * mask
+    intersection = (probs * t).sum()
+    dice = 1.0 - (2.0 * intersection + 1e-6) / (probs.sum() + t.sum() + 1e-6)
+    return (1.0 - dice_weight) * bce + dice_weight * dice
 
 
 def train_model(
     pca_components: int = 64,
-    clip_prompts: np.ndarray | None = None,
+    clip_prompts: list[torch.Tensor | np.ndarray] | None = None,
     epochs: int = 20,
     batch_size: int = 16,
     lr: float = 1e-3,
@@ -56,7 +74,10 @@ def train_model(
         pca.components_, dtype=torch.float32, device=device
     )
     prompts = (
-        torch.as_tensor(clip_prompts, dtype=torch.float32, device=device)
+        [
+            torch.as_tensor(prompt, dtype=torch.float32, device=device)
+            for prompt in clip_prompts
+        ]
         if clip_prompts is not None
         else None
     )

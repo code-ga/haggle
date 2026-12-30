@@ -36,7 +36,7 @@ class CNN1DAdapter(BaseModel):
     def __init__(
         self,
         pca_components: int = 16,
-        clip_prompts: np.ndarray | None = None,
+        clip_prompts: list[torch.Tensor] | list[np.ndarray] | None = None,
         hidden_dim: int = 128,
         epochs: int = 20,
         batch_size: int = 16,
@@ -44,7 +44,7 @@ class CNN1DAdapter(BaseModel):
         device: str | None = None,
     ):
         self.pca_components = pca_components
-        self.clip_prompts = clip_prompts
+
         self.hidden_dim = hidden_dim
         self.epochs = epochs
         self.batch_size = batch_size
@@ -55,6 +55,16 @@ class CNN1DAdapter(BaseModel):
             if self.accelerator is not None
             else device or ("cuda" if torch.cuda.is_available() else "cpu")
         )
+        self.clip_prompts: list[torch.Tensor] | None = [
+            (
+                clip_prompt.to(device=self.device, dtype=torch.float32)
+                if isinstance(clip_prompt, torch.Tensor)
+                else torch.as_tensor(
+                    clip_prompt, dtype=torch.float32, device=self.device
+                )
+            )
+            for clip_prompt in (clip_prompts if clip_prompts is not None else [])
+        ]
 
         self.pca: PCA | None = None
         self.scaler: StandardScaler | None = None
@@ -84,11 +94,6 @@ class CNN1DAdapter(BaseModel):
         pca_components = torch.as_tensor(
             self.pca.components_, dtype=torch.float32, device=self.device
         )
-        clip_prompts = (
-            torch.as_tensor(self.clip_prompts, dtype=torch.float32, device=self.device)
-            if self.clip_prompts is not None
-            else None
-        )
 
         # 2. Extract features and keep them on the training device across epochs.
         feats = [
@@ -96,7 +101,7 @@ class CNN1DAdapter(BaseModel):
                 torch.as_tensor(x, dtype=torch.float32, device=self.device),
                 pca_mean,
                 pca_components,
-                clip_prompts,
+                self.clip_prompts,
             )
             for x in xs_train
         ]
@@ -208,11 +213,7 @@ class CNN1DAdapter(BaseModel):
         scaler_scale = torch.as_tensor(
             scaler.scale_, dtype=torch.float32, device=self.device
         )
-        clip_prompts = (
-            torch.as_tensor(self.clip_prompts, dtype=torch.float32, device=self.device)
-            if self.clip_prompts is not None
-            else None
-        )
+        clip_prompts = self.clip_prompts
         chances = []
         for x in xs_valid:
             if len(x) == 0:
@@ -298,4 +299,16 @@ class CNN1DAdapter(BaseModel):
 
 def make_cnn1d() -> CNN1DAdapter:
     """Create the shared CNN configuration used by the command-line workflows."""
-    return CNN1DAdapter(pca_components=16, clip_prompts=None, epochs=20)
+    prompt_path = (
+        Path(__file__).resolve().parent.parent / "weights" / "model" / "prompt.pt"
+    )
+    if prompt_path.is_file():
+        clip_prompts = torch.load(prompt_path, map_location="cpu", weights_only=True)
+    else:
+        from tools.build_clip_prompt import build_clip_prompt_embeddings
+
+        clip_prompts, _, _ = build_clip_prompt_embeddings()
+        prompt_path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(clip_prompts, prompt_path)
+
+    return CNN1DAdapter(pca_components=16, clip_prompts=clip_prompts, epochs=20)

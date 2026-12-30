@@ -6,7 +6,12 @@ from modules.features import extract_features_tensor
 
 @torch.no_grad()
 def predict_video(
-    model, pca, scaler, embeddings: np.ndarray, clip_prompts=None, device="cpu"
+    model,
+    pca,
+    scaler,
+    embeddings: np.ndarray,
+    clip_prompts: list[torch.Tensor | np.ndarray] | None = None,
+    device: str = "cpu",
 ) -> np.ndarray:
     model.eval()
     tensor = torch.as_tensor(embeddings, dtype=torch.float32, device=device)
@@ -15,7 +20,10 @@ def predict_video(
         pca.components_, dtype=torch.float32, device=device
     )
     prompts = (
-        torch.as_tensor(clip_prompts, dtype=torch.float32, device=device)
+        [
+            torch.as_tensor(prompt, dtype=torch.float32, device=device)
+            for prompt in clip_prompts
+        ]
         if clip_prompts is not None
         else None
     )

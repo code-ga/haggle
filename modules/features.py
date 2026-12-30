@@ -22,17 +22,16 @@ def change(
 def extract_features(
     pca: PCA,
     embeddings: NDArray[np.floating],
-    clip_prompts: NDArray[np.floating] | None = None,
+    clip_prompts: list[NDArray[np.floating]] | None = None,
 ) -> NDArray[np.float32]:
     """Extract features from embeddings using PCA and change metrics."""
     arr = torch.as_tensor(embeddings, dtype=torch.float32)
     pca_mean = torch.as_tensor(pca.mean_, dtype=torch.float32)
     pca_components = torch.as_tensor(pca.components_, dtype=torch.float32)
-    prompts = (
-        torch.as_tensor(clip_prompts, dtype=torch.float32)
-        if clip_prompts is not None
-        else None
-    )
+    prompts = [
+        torch.as_tensor(clip_prompt, dtype=torch.float32)
+        for clip_prompt in (clip_prompts if clip_prompts is not None else [])
+    ]
     feats = extract_features_tensor(arr, pca_mean, pca_components, prompts)
     print(f"Extracted features: embeddings={arr.shape}, combined={feats.shape}")
     return feats.numpy()
@@ -69,22 +68,39 @@ def extract_features_tensor(
     embeddings: torch.Tensor,
     pca_mean: torch.Tensor,
     pca_components: torch.Tensor,
-    clip_prompts: torch.Tensor | None = None,
+    clip_prompts: list[torch.Tensor] | None = None,
 ) -> torch.Tensor:
     """Extract model features using tensors already placed on the target device."""
     if embeddings.ndim != 2:
         raise ValueError(
             f"Expected 2D embedding tensor (seconds, dims), got {embeddings.ndim}D"
         )
-    if clip_prompts is not None and clip_prompts.ndim != 2:
-        raise ValueError(
-            f"Expected 2D clip_prompts tensor (prompts, dims), got {clip_prompts.ndim}D"
-        )
 
     frame_change = change_tensor(embeddings)
-    # frame_embedding = (embeddings - pca_mean) @ pca_components.T
-    if clip_prompts is not None and clip_prompts.shape[0] > 0:
-        prompt_features = embeddings @ clip_prompts.T
+    frame_embedding = (embeddings - pca_mean) @ pca_components.T
+    if clip_prompts is not None and len(clip_prompts):
+        normalized_embeddings = torch.nn.functional.normalize(embeddings, dim=1)
+        category_max_similarities = [
+            (
+                normalized_embeddings
+                @ torch.nn.functional.normalize(category_prompt, dim=1).T
+            ).max(dim=1).values
+            for category_prompt in clip_prompts
+        ]
+        prompt_features = torch.stack(category_max_similarities, dim=1).mean(
+            dim=1, keepdim=True
+        )
+        print(
+            f"Extracted features: embeddings={embeddings.shape}, "
+            f"frame_change={frame_change.shape}, "
+            f"prompt_features={prompt_features.shape}"
+        )
     else:
         prompt_features = embeddings.new_empty((embeddings.shape[0], 0))
-    return torch.cat((frame_change, embeddings, prompt_features), dim=1)
+
+    print(
+        f"Extracted features: embeddings={embeddings.shape}, "
+        f"frame_change={frame_change.shape}, "
+        f"prompt_features={prompt_features.shape}"
+    )
+    return torch.cat((frame_change, frame_embedding, prompt_features), dim=1)

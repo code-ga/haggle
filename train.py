@@ -41,8 +41,11 @@ def main():
     videos, xs, ys = load_train(skip=skip_ids)
     runner = Runner()
 
-    runner.fit_full(xs, ys, make_cnn1d, save_path=args.out)
+    model = runner.fit_full(xs, ys, make_cnn1d, save_path=args.out)
     print(f"Saved model to {args.out} (videos={len(videos)}, skipped={len(skip_ids)})")
+    print(
+        f"train_videos={len(xs)} valid_videos={len([])} metadata={model.get_meta_data()}"
+    )
 
     if args.oof:
         people = [v["person"] for v in videos]
@@ -51,7 +54,7 @@ def main():
         np.savez(
             args.oof_out,
             ids=np.array(video_ids),
-            **{vid: c for vid, c in zip(video_ids, chances)},
+            **{vid: c for vid, c in zip(video_ids, chances)},  # type: ignore[reportArgumentType]
         )
         print(f"Saved OOF chances to {args.oof_out}")
 

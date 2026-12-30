@@ -14,8 +14,8 @@ OUT_CSV = Path("predictions.csv")
 
 POST_CFG = {
     "threshold": 0.9,
-    "width": 5,
-    "min_seconds": 1,
+    "width": 3,
+    "min_seconds": 3,
     "max_gap": 0,
 }
 

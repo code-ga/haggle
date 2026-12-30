@@ -41,7 +41,7 @@ class Slacking1DCNN(nn.Module):
     Output: (batch, seq_len) raw logits
     """
 
-    def __init__(self, in_features: int, hidden_dim: int = 128, dropout: float = 0.25):
+    def __init__(self, in_features: int, hidden_dim: int = 48, dropout: float = 0.25):
         super().__init__()
         # Stem projects feature vector per second to hidden_dim
         self.stem = nn.Sequential(

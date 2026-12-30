@@ -1,8 +1,8 @@
 from pathlib import Path
 from typing import Protocol, Self
-from numpy.typing import NDArray
-import numpy as np
 
+import numpy as np
+from numpy.typing import NDArray
 
 
 class SequenceModel(Protocol):
