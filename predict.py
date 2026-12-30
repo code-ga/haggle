@@ -12,11 +12,10 @@ WEIGHTS_PATH = Path("weights/model")
 TEST_DIR = Path("test")
 OUT_CSV = Path("predictions.csv")
 
-# Bộ tham số đã chốt từ sweep OOF ở main.py / train.py --oof
 POST_CFG = {
-    "threshold": 0.5,
+    "threshold": 0.9,
     "width": 5,
-    "min_seconds": 3,
+    "min_seconds": 1,
     "max_gap": 0,
 }
 

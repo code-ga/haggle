@@ -22,7 +22,7 @@ def change(
 def extract_features(
     pca: PCA,
     embeddings: NDArray[np.floating],
-    clip_prompts:NDArray[np.floating] | None = None,
+    clip_prompts: NDArray[np.floating] | None = None,
 ) -> NDArray[np.float32]:
     """Extract features from embeddings using PCA and change metrics."""
     arr = torch.as_tensor(embeddings, dtype=torch.float32)
@@ -82,9 +82,9 @@ def extract_features_tensor(
         )
 
     frame_change = change_tensor(embeddings)
-    frame_embedding = (embeddings - pca_mean) @ pca_components.T
+    # frame_embedding = (embeddings - pca_mean) @ pca_components.T
     if clip_prompts is not None and clip_prompts.shape[0] > 0:
         prompt_features = embeddings @ clip_prompts.T
     else:
         prompt_features = embeddings.new_empty((embeddings.shape[0], 0))
-    return torch.cat((frame_change, frame_embedding, prompt_features), dim=1)
+    return torch.cat((frame_change, embeddings, prompt_features), dim=1)
