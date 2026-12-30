@@ -138,9 +138,9 @@ def train_model(
 
     # 7. Init model & optimizer
     model = Slacking1DCNN(
-        in_features=feats_tr[0].shape[1], hidden_dim=128, dropout=0.25
+        in_features=feats_tr[0].shape[1], hidden_dim=128, dropout=0.35
     ).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-2)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
     # 8. Training loop
